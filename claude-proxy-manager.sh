@@ -54,7 +54,11 @@ show_help() {
 check_jq() {
     if ! command -v jq &> /dev/null; then
         echo -e "${RED}错误: 需要安装 jq 来处理 JSON 数据${NC}"
-        echo "请运行: brew install jq"
+        echo "安装示例："
+        echo "  macOS: brew install jq"
+        echo "  Debian/Ubuntu: sudo apt-get install -y jq"
+        echo "  Fedora/RHEL: sudo dnf install -y jq 或 sudo yum install -y jq"
+        echo "  Arch: sudo pacman -S jq"
         exit 1
     fi
 }
@@ -64,54 +68,54 @@ add_provider() {
     local name="$1"
     local token="$2"
     local base_url="$3"
-    
+
     if [ -z "$name" ] || [ -z "$token" ] || [ -z "$base_url" ]; then
         echo -e "${RED}错误: 请提供完整的参数 (名称 令牌 基础URL)${NC}"
         return 1
     fi
-    
+
     # 检查是否已存在
     if jq -e ".[] | select(.name == \"$name\")" "$PROVIDERS_FILE" > /dev/null 2>&1; then
         echo -e "${YELLOW}警告: 代理商 '$name' 已存在，使用 update 命令来更新${NC}"
         return 1
     fi
-    
+
     # 添加新代理商
     local new_provider=$(jq -n --arg name "$name" --arg token "$token" --arg url "$base_url" \
         '{name: $name, token: $token, base_url: $url}')
-    
+
     jq ". += [$new_provider]" "$PROVIDERS_FILE" > "${PROVIDERS_FILE}.tmp" && \
     mv "${PROVIDERS_FILE}.tmp" "$PROVIDERS_FILE"
-    
+
     echo -e "${GREEN}代理商 '$name' 已添加${NC}"
 }
 
 # 删除代理商
 remove_provider() {
     local name="$1"
-    
+
     if [ -z "$name" ]; then
         echo -e "${RED}错误: 请提供代理商名称${NC}"
         return 1
     fi
-    
+
     # 检查是否存在
     if ! jq -e ".[] | select(.name == \"$name\")" "$PROVIDERS_FILE" > /dev/null 2>&1; then
         echo -e "${RED}错误: 代理商 '$name' 不存在${NC}"
         return 1
     fi
-    
+
     # 删除代理商
     jq "map(select(.name != \"$name\"))" "$PROVIDERS_FILE" > "${PROVIDERS_FILE}.tmp" && \
     mv "${PROVIDERS_FILE}.tmp" "$PROVIDERS_FILE"
-    
+
     # 如果删除的是当前使用的代理商，清除当前设置
     if [ -f "$CURRENT_FILE" ] && [ "$(cat "$CURRENT_FILE")" = "$name" ]; then
         rm -f "$CURRENT_FILE"
         clear_env_vars
         echo -e "${YELLOW}已清除当前代理商设置${NC}"
     fi
-    
+
     echo -e "${GREEN}代理商 '$name' 已删除${NC}"
 }
 
@@ -121,15 +125,15 @@ list_providers() {
     if [ -f "$CURRENT_FILE" ]; then
         current_provider=$(cat "$CURRENT_FILE")
     fi
-    
+
     echo -e "${BLUE}已配置的代理商:${NC}"
     echo ""
-    
+
     if [ "$(jq length "$PROVIDERS_FILE")" -eq 0 ]; then
         echo -e "${YELLOW}暂无配置的代理商${NC}"
         return
     fi
-    
+
     jq -r '.[] | "\(.name)|\(.base_url)|\(.token[0:20])..."' "$PROVIDERS_FILE" | \
     while IFS='|' read -r name url token; do
         if [ "$name" = "$current_provider" ]; then
@@ -145,25 +149,25 @@ update_provider() {
     local name="$1"
     local token="$2"
     local base_url="$3"
-    
+
     if [ -z "$name" ] || [ -z "$token" ] || [ -z "$base_url" ]; then
         echo -e "${RED}错误: 请提供完整的参数 (名称 令牌 基础URL)${NC}"
         return 1
     fi
-    
+
     # 检查是否存在
     if ! jq -e ".[] | select(.name == \"$name\")" "$PROVIDERS_FILE" > /dev/null 2>&1; then
         echo -e "${RED}错误: 代理商 '$name' 不存在${NC}"
         return 1
     fi
-    
+
     # 更新代理商
     jq "map(if .name == \"$name\" then .token = \"$token\" | .base_url = \"$base_url\" else . end)" \
         "$PROVIDERS_FILE" > "${PROVIDERS_FILE}.tmp" && \
     mv "${PROVIDERS_FILE}.tmp" "$PROVIDERS_FILE"
-    
+
     echo -e "${GREEN}代理商 '$name' 已更新${NC}"
-    
+
     # 如果更新的是当前使用的代理商，重新应用设置
     if [ -f "$CURRENT_FILE" ] && [ "$(cat "$CURRENT_FILE")" = "$name" ]; then
         switch_provider "$name"
@@ -173,29 +177,29 @@ update_provider() {
 # 切换代理商
 switch_provider() {
     local name="$1"
-    
+
     if [ -z "$name" ]; then
         echo -e "${RED}错误: 请提供代理商名称${NC}"
         return 1
     fi
-    
+
     # 获取代理商信息
     local provider_info=$(jq -r ".[] | select(.name == \"$name\")" "$PROVIDERS_FILE")
-    
+
     if [ -z "$provider_info" ]; then
         echo -e "${RED}错误: 代理商 '$name' 不存在${NC}"
         return 1
     fi
-    
+
     local token=$(echo "$provider_info" | jq -r '.token')
     local base_url=$(echo "$provider_info" | jq -r '.base_url')
-    
+
     # 更新环境变量
     update_env_vars "$token" "$base_url"
-    
+
     # 记录当前代理商
     echo "$name" > "$CURRENT_FILE"
-    
+
     echo -e "${GREEN}已切换到代理商: $name${NC}"
     echo -e "${BLUE}BASE_URL: $base_url${NC}"
     echo -e "${YELLOW}请重新启动终端或运行 'source ~/.zshrc' 使配置生效${NC}"
@@ -207,18 +211,18 @@ show_current() {
         echo -e "${YELLOW}当前未设置任何代理商${NC}"
         return
     fi
-    
+
     local current_name=$(cat "$CURRENT_FILE")
     local provider_info=$(jq -r ".[] | select(.name == \"$current_name\")" "$PROVIDERS_FILE")
-    
+
     if [ -z "$provider_info" ]; then
         echo -e "${RED}错误: 当前代理商配置已损坏${NC}"
         rm -f "$CURRENT_FILE"
         return 1
     fi
-    
+
     local base_url=$(echo "$provider_info" | jq -r '.base_url')
-    
+
     echo -e "${GREEN}当前代理商: $current_name${NC}"
     echo -e "${BLUE}BASE_URL: $base_url${NC}"
 }
@@ -227,23 +231,19 @@ show_current() {
 update_env_vars() {
     local token="$1"
     local base_url="$2"
-    
     for config_file in "${SHELL_CONFIGS[@]}"; do
         # 创建文件如果不存在
         if [ ! -f "$config_file" ]; then
             touch "$config_file"
         fi
-        
-        # 移除旧的配置
-        sed -i.bak '/^export ANTHROPIC_AUTH_TOKEN=/d' "$config_file" 2>/dev/null || true
-        sed -i.bak '/^export ANTHROPIC_BASE_URL=/d' "$config_file" 2>/dev/null || true
-        
+
+        # 移除旧的配置（可移植实现，避免 sed -i 在不同平台差异）
+        remove_pattern_from_file "$config_file" '^export ANTHROPIC_AUTH_TOKEN='
+        remove_pattern_from_file "$config_file" '^export ANTHROPIC_BASE_URL='
+
         # 添加新的配置
         echo "export ANTHROPIC_AUTH_TOKEN=\"$token\"" >> "$config_file"
         echo "export ANTHROPIC_BASE_URL=\"$base_url\"" >> "$config_file"
-        
-        # 删除备份文件
-        rm -f "${config_file}.bak"
     done
 }
 
@@ -251,18 +251,38 @@ update_env_vars() {
 clear_env_vars() {
     for config_file in "${SHELL_CONFIGS[@]}"; do
         if [ -f "$config_file" ]; then
-            sed -i.bak '/^export ANTHROPIC_AUTH_TOKEN=/d' "$config_file" 2>/dev/null || true
-            sed -i.bak '/^export ANTHROPIC_BASE_URL=/d' "$config_file" 2>/dev/null || true
-            rm -f "${config_file}.bak"
+            remove_pattern_from_file "$config_file" '^export ANTHROPIC_AUTH_TOKEN='
+            remove_pattern_from_file "$config_file" '^export ANTHROPIC_BASE_URL='
         fi
     done
+}
+
+# 可移植地从文件中删除匹配行（替代 sed -i）
+remove_pattern_from_file() {
+    local file="$1"
+    local pattern="$2"
+    if [ ! -f "$file" ]; then return; fi
+    tmpfile="$(mktemp)"
+    # 使用 grep -v 来过滤匹配的行，然后移动回去
+    grep -v "$pattern" "$file" > "$tmpfile" && mv "$tmpfile" "$file"
+}
+
+# 根据当前用户 shell 优先设置需要修改的 rc 文件
+detect_shell_rc() {
+    user_shell="$(basename "$SHELL" 2>/dev/null || echo "")"
+    case "$user_shell" in
+        bash) SHELL_CONFIGS=("$HOME/.bashrc" "$HOME/.profile");;
+        zsh) SHELL_CONFIGS=("$HOME/.zshrc");;
+        fish) SHELL_CONFIGS=("$HOME/.config/fish/config.fish");;
+        *) SHELL_CONFIGS=("$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc");;
+    esac
 }
 
 # 主函数
 main() {
     init_config
     check_jq
-    
+
     case "$1" in
         "add")
             add_provider "$2" "$3" "$4"
