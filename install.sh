@@ -18,23 +18,48 @@ SCRIPT_URL="https://raw.githubusercontent.com/greezi/claude-proxy-manager/main/c
 echo -e "${BLUE}Claude Code 代理商管理器 - 安装程序${NC}"
 echo "========================================"
 
-# 检查是否为 macOS
-if [[ "$OSTYPE" != "darwin"* ]]; then
-    echo -e "${RED}错误: 此脚本仅支持 macOS 系统${NC}"
-    exit 1
-fi
+# Detect OS (mac or linux)
+detect_os() {
+    uname_out="$(uname -s)"
+    case "${uname_out}" in
+        Linux*) OS_TYPE="linux";;
+        Darwin*) OS_TYPE="mac";;
+        *) OS_TYPE="unknown";;
+    esac
+    if [ "$OS_TYPE" = "unknown" ]; then
+        echo -e "${RED}错误: 不支持此操作系统: ${uname_out}${NC}"
+        exit 1
+    fi
+}
 
-# 检查是否安装了 jq
+# Ensure install dir exists or pick fallback
+ensure_install_dir() {
+    if [ ! -d "$INSTALL_DIR" ]; then
+        mkdir -p "$INSTALL_DIR" 2>/dev/null || true
+    fi
+    if [ ! -w "$INSTALL_DIR" ]; then
+        if [ -w "/usr/bin" ]; then
+            INSTALL_DIR="/usr/bin"
+        else
+            echo -e "${YELLOW}警告: $INSTALL_DIR 不可写，安装可能需要 sudo 权限${NC}"
+        fi
+    fi
+}
+
+# 检查是否安装了 jq，并在可能情况下自动安装（mac/linux）
 check_jq() {
-    if ! command -v jq &> /dev/null; then
-        echo -e "${YELLOW}检测到未安装 jq，正在安装...${NC}"
-        
-        # 检查是否安装了 Homebrew
+    if command -v jq &> /dev/null; then
+        echo -e "${GREEN}jq 已安装${NC}"
+        return 0
+    fi
+
+    echo -e "${YELLOW}检测到未安装 jq，尝试自动安装（如果可能）...${NC}"
+
+    if [ "$OS_TYPE" = "mac" ]; then
+        # macOS: use Homebrew
         if ! command -v brew &> /dev/null; then
             echo -e "${YELLOW}检测到未安装 Homebrew，正在安装...${NC}"
             /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-            
-            # 添加 Homebrew 到 PATH
             if [[ -f "/opt/homebrew/bin/brew" ]]; then
                 echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zshrc
                 eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -43,25 +68,42 @@ check_jq() {
                 eval "$(/usr/local/bin/brew shellenv)"
             fi
         fi
-        
-        # 安装 jq
         brew install jq
-        
-        if ! command -v jq &> /dev/null; then
-            echo -e "${RED}错误: jq 安装失败${NC}"
+
+    elif [ "$OS_TYPE" = "linux" ]; then
+        # Linux: try common package managers
+        if command -v apt-get &> /dev/null; then
+            sudo apt-get update && sudo apt-get install -y jq
+        elif command -v dnf &> /dev/null; then
+            sudo dnf install -y jq
+        elif command -v yum &> /dev/null; then
+            sudo yum install -y jq
+        elif command -v pacman &> /dev/null; then
+            sudo pacman -Sy --noconfirm jq
+        else
+            echo -e "${RED}未检测到已知包管理器，请手动安装 jq${NC}"
+            echo "Debian/Ubuntu: sudo apt-get install -y jq"
+            echo "Fedora/RHEL: sudo dnf install -y jq 或 sudo yum install -y jq"
+            echo "Arch: sudo pacman -S jq"
             exit 1
         fi
-        
-        echo -e "${GREEN}jq 安装成功${NC}"
     else
-        echo -e "${GREEN}jq 已安装${NC}"
+        echo -e "${RED}错误: 无法自动安装 jq（不支持的操作系统）${NC}"
+        exit 1
     fi
+
+    if ! command -v jq &> /dev/null; then
+        echo -e "${RED}错误: jq 安装失败，请手动安装${NC}"
+        exit 1
+    fi
+
+    echo -e "${GREEN}jq 安装成功${NC}"
 }
 
 # 下载并安装脚本
 install_script() {
     echo -e "${YELLOW}正在下载脚本...${NC}"
-    
+
     # 如果是从本地安装（开发模式）
     if [[ -f "claude-proxy-manager.sh" ]]; then
         echo -e "${YELLOW}检测到本地脚本文件，使用本地版本...${NC}"
@@ -73,14 +115,14 @@ install_script() {
             echo "请检查网络连接或手动下载安装"
             exit 1
         fi
-        
+
         # 安装脚本
         sudo mv "/tmp/$SCRIPT_NAME" "$INSTALL_DIR/$SCRIPT_NAME"
     fi
-    
+
     # 设置执行权限
     sudo chmod +x "$INSTALL_DIR/$SCRIPT_NAME"
-    
+
     echo -e "${GREEN}脚本安装成功: $INSTALL_DIR/$SCRIPT_NAME${NC}"
 }
 
@@ -110,15 +152,18 @@ verify_installation() {
 main() {
     echo -e "${YELLOW}开始安装...${NC}"
     echo ""
-    
+    # 先检测操作系统并确保安装目录
+    detect_os
+    ensure_install_dir
+
     # 检查并安装依赖
     check_jq
     echo ""
-    
+
     # 安装脚本
     install_script
     echo ""
-    
+
     # 验证安装
     if verify_installation; then
         echo ""
